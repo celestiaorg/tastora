@@ -1,59 +1,85 @@
 package types
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildCelestiaCustomEnvVar(t *testing.T) {
+	const (
+		addr1 = "/ip4/172.91.0.3/tcp/2121/p2p/12D3KooWPeerOne"
+		addr2 = "/ip4/172.91.0.4/tcp/2121/p2p/12D3KooWPeerTwo"
+	)
+
 	tests := []struct {
 		name             string
 		chainID          string
 		genesisBlockHash string
-		p2pAddress       string
+		p2pAddresses     []string
 		expected         string
 	}{
 		{
-			name:             "OnlyChainID",
-			chainID:          "testchain",
-			genesisBlockHash: "",
-			p2pAddress:       "",
-			expected:         "testchain",
+			name:     "OnlyChainID",
+			chainID:  "testchain",
+			expected: "testchain",
 		},
 		{
 			name:             "ChainIDAndGenesisBlock",
 			chainID:          "testchain",
 			genesisBlockHash: "hash123",
-			p2pAddress:       "",
 			expected:         "testchain:hash123",
 		},
 		{
-			name:             "ChainIDAndP2PAddress",
-			chainID:          "testchain",
-			genesisBlockHash: "",
-			p2pAddress:       "p2p.node:12345",
-			expected:         "testchain:p2p.node:12345",
+			name:         "ChainIDAndP2PAddressWithoutGenesisBlock",
+			chainID:      "testchain",
+			p2pAddresses: []string{addr1},
+			expected:     "testchain::" + addr1,
 		},
 		{
 			name:             "AllValues",
 			chainID:          "testchain",
 			genesisBlockHash: "hash123",
-			p2pAddress:       "p2p.node:12345",
-			expected:         "testchain:hash123:p2p.node:12345",
+			p2pAddresses:     []string{addr1},
+			expected:         "testchain:hash123:" + addr1,
 		},
 		{
-			name:             "EmptyValues",
-			chainID:          "",
-			genesisBlockHash: "",
-			p2pAddress:       "",
-			expected:         "",
+			name:             "MultipleP2PAddresses",
+			chainID:          "testchain",
+			genesisBlockHash: "hash123",
+			p2pAddresses:     []string{addr1, addr2},
+			expected:         "testchain:hash123:" + addr1 + "," + addr2,
+		},
+		{
+			name:         "MultipleP2PAddressesWithoutGenesisBlock",
+			chainID:      "testchain",
+			p2pAddresses: []string{addr1, addr2},
+			expected:     "testchain::" + addr1 + "," + addr2,
+		},
+		{
+			name:             "EmptyP2PAddressesAreSkipped",
+			chainID:          "testchain",
+			genesisBlockHash: "hash123",
+			p2pAddresses:     []string{"", addr1, "", addr2},
+			expected:         "testchain:hash123:" + addr1 + "," + addr2,
+		},
+		{
+			name:             "OnlyEmptyP2PAddresses",
+			chainID:          "testchain",
+			genesisBlockHash: "hash123",
+			p2pAddresses:     []string{""},
+			expected:         "testchain:hash123",
+		},
+		{
+			name:     "EmptyValues",
+			expected: "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := BuildCelestiaCustomEnvVar(tt.chainID, tt.genesisBlockHash, tt.p2pAddress)
-			require.Equal(t, tt.expected, result, "expected %s, got %s", tt.expected, result)
+			result := BuildCelestiaCustomEnvVar(tt.chainID, tt.genesisBlockHash, tt.p2pAddresses...)
+			require.Equal(t, tt.expected, result)
 		})
 	}
 }
