@@ -56,18 +56,27 @@ type Blob struct {
 	Index        int    `json:"index"`
 }
 
+// BuildCelestiaCustomEnvVar constructs the value of the CELESTIA_CUSTOM environment variable in the
+// <chainID>:<genesisBlockHash>:<p2pAddress1>,<p2pAddress2> format expected by celestia-node.
+// Empty P2P addresses are ignored. When P2P addresses are provided without a genesis block hash,
+// the hash field is left empty so the addresses are not parsed as the hash.
+func BuildCelestiaCustomEnvVar(chainID, genesisBlockHash string, p2pAddresses ...string) string {
+	addrs := make([]string, 0, len(p2pAddresses))
+	for _, addr := range p2pAddresses {
+		if addr != "" {
+			addrs = append(addrs, addr)
+		}
+	}
 
-// BuildCelestiaCustomEnvVar constructs a custom environment variable for Celestia using chain ID, genesis hash, and P2P address.
-func BuildCelestiaCustomEnvVar(chainID, genesisBlockHash, p2pAddress string) string {
 	var sb strings.Builder
 	sb.WriteString(chainID)
-	if genesisBlockHash != "" {
+	if genesisBlockHash != "" || len(addrs) > 0 {
 		sb.WriteString(":")
 		sb.WriteString(genesisBlockHash)
 	}
-	if p2pAddress != "" {
+	if len(addrs) > 0 {
 		sb.WriteString(":")
-		sb.WriteString(p2pAddress)
+		sb.WriteString(strings.Join(addrs, ","))
 	}
 	return sb.String()
 }
