@@ -8,6 +8,7 @@ import (
 	"io"
 	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	sdkmath "cosmossdk.io/math"
 	"github.com/celestiaorg/go-square/v3/share"
 	"github.com/celestiaorg/tastora/framework/docker/consts"
+	"github.com/celestiaorg/tastora/framework/docker/container"
 	addressutil "github.com/celestiaorg/tastora/framework/testutil/address"
 	"github.com/celestiaorg/tastora/framework/testutil/wait"
 	"github.com/celestiaorg/tastora/framework/types"
@@ -503,20 +505,20 @@ func (c *Chain) Remove(ctx context.Context, opts ...types.RemoveOption) error {
 
 // UpgradeVersion updates the chain's version across all components, including validators and full nodes, and pulls new images.
 // It removes containers while preserving volumes, updates images, and restarts the chain with the new version.
+// version is either a tag such as "v4.0.0", which keeps each node's repository, or a full reference such as
+// "ghcr.io/celestiaorg/celestia-app:v4.0.0", which switches every node to that repository and tag.
 func (c *Chain) UpgradeVersion(ctx context.Context, version string) error {
+	repository, tag, err := parseUpgradeVersion(version)
+	if err != nil {
+		return err
+	}
+
 	// remove containers but preserve volumes for upgrade
 	if err := c.Remove(ctx, types.WithPreserveVolumes()); err != nil {
 		return fmt.Errorf("failed to remove containers for upgrade: %w", err)
 	}
 
-	// Update image versions
-	c.Config.Image.Version = version
-	for _, n := range c.Validators {
-		n.Image.Version = version
-	}
-	for _, n := range c.FullNodes {
-		n.Image.Version = version
-	}
+	c.setImageVersion(repository, tag)
 
 	c.pullImages(ctx)
 
@@ -526,6 +528,41 @@ func (c *Chain) UpgradeVersion(ctx context.Context, version string) error {
 	}
 
 	return nil
+}
+
+// parseUpgradeVersion splits version into a repository and tag. A bare tag returns an empty repository.
+func parseUpgradeVersion(version string) (repository, tag string, err error) {
+	if !strings.ContainsAny(version, "/:@") {
+		return "", version, nil
+	}
+	if strings.Contains(version, "@") {
+		return "", "", fmt.Errorf("invalid upgrade version %q: digest references are not supported, use repository:tag", version)
+	}
+
+	i := strings.LastIndex(version, ":")
+	if i <= strings.LastIndex(version, "/") || i == len(version)-1 {
+		return "", "", fmt.Errorf("invalid upgrade version %q: a full image reference must include a tag", version)
+	}
+	repository, tag = version[:i], version[i+1:]
+	if repository == "" || strings.HasSuffix(repository, "/") {
+		return "", "", fmt.Errorf("invalid upgrade version %q: missing repository", version)
+	}
+	return repository, tag, nil
+}
+
+// setImageVersion sets the tag on the chain and all of its nodes, and the repository too if it is not empty.
+func (c *Chain) setImageVersion(repository, tag string) {
+	update := func(img *container.Image) {
+		if repository != "" {
+			img.Repository = repository
+		}
+		img.Version = tag
+	}
+
+	update(&c.Config.Image)
+	for _, n := range c.Nodes() {
+		update(&n.Image)
+	}
 }
 
 // pullImages pulls all images used by the chain chains.
